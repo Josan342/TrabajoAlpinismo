@@ -1,0 +1,430 @@
+@startuml trabajoalpinismo
+' Diagrama UML - Centro Excursionista Carlemany (sin capa GUI/console)
+' Layout: 3 paginas separadas para evitar lineas superpuestas
+
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam linetype polyline
+skinparam nodesep 90
+skinparam ranksep 90
+skinparam padding 24
+skinparam packagePadding 16
+skinparam shadowing false
+skinparam ArrowColor #444444
+skinparam ClassBorderColor #333333
+skinparam PackageBorderColor #666666
+hide empty members
+
+' =============================================================================
+' PAGINA 1 — DOMINIO (models + enums + interfaces)
+' =============================================================================
+title **Pagina 1/3 — Modelo de dominio**
+
+package "models" #F8F9FA {
+
+  together {
+    abstract class Persona {
+      - name: String
+      - lastname: String
+      - genero: Genero
+      - phone_numer: String
+      - age: Integer
+      - level: Nivel
+      + {abstract} getIdentificador(): String
+      + {abstract} getTipoPersona(): String
+      + {abstract} getResumen(): String
+    }
+    class Cliente {
+      - id_cliente: String
+    }
+    abstract class Trabajador {
+      - id_trabajador: String
+      - num_seguridad_social: String
+      - start_contract: Date
+      - end_contract: Optional<Date>
+      - specility: Especialidad
+      + {abstract} getIdEspecifico(): String
+    }
+    class Guia {
+      - id_guia: String
+      - titulacion: String
+      - teacher: boolean
+    }
+    class Medico {
+      - id_medico: String
+      - medical_license_number: String
+      - medical_speciality: EspecialidadMedica
+    }
+  }
+
+  together {
+    class "Montaña" as Montanna {
+      - id_montana: String
+      - name: String
+      - heithg: Float
+      - num_picos: Integer
+    }
+    class Ruta {
+      - id_ruta: String
+      - name: String
+      - dificultad: Nivel
+      - id_montana: String <<FK>>
+    }
+    class Expedicion {
+      - id_expedicion: String
+      - fecha_inicio: Date
+      - fecha_fin: Date
+      - id_ruta: String <<FK>>
+      - id_guia: String <<FK>>
+      - id_medico: String <<FK>>
+    }
+    class Participacion <<association class>> {
+      - id_expedicion: String <<FK>>
+      - id_cliente: String <<FK>>
+      - cima_completada: boolean
+      - fecha_inscripcion: String
+      - asistencia: boolean
+      __
+      PK compuesta
+    }
+    class Curso {
+      - id_curso: String
+      - name: String
+      - duracion: Integer
+      - dificultad: Nivel
+      - id_guia: String <<FK>>
+    }
+  }
+}
+
+package "models.Enums" #FFF8E7 {
+
+  enum Genero {
+    MASCULINO
+    FEMENINO
+    OTRO
+  }
+
+  enum Nivel {
+    PRICIPIANTE
+    BASICO
+    INTERMEDIO
+    ALTO
+    EXPERTO
+  }
+
+  enum Especialidad {
+    HIGH_ALTITUDE_MOUNTAINEERING
+    TECHNICAL_ALPINISM
+    ROCK_CLIMBING
+    __
+    ... +11 valores
+  }
+
+  enum EspecialidadMedica {
+    EMERGENCY_MEDICINE
+    WILDERNESS_MEDICINE
+    HIGH_ALTITUDE_MEDICINE
+    __
+    ... +7 valores
+  }
+}
+
+package "models.Interfaces" #EEF6FF {
+  interface "IMontaña" as IMontanna {
+    + getNombre(): String
+    + getAltura(): Float
+    + getNumPicos(): Integer
+  }
+  note bottom of IMontanna
+    Interfaz huérfana
+    (sin implementadores)
+  end note
+}
+
+' --- Herencia ---
+Persona <|-- Cliente
+Persona <|-- Trabajador
+Trabajador <|-- Guia
+Trabajador <|-- Medico
+
+' --- Cadena geografica (layout horizontal) ---
+Montanna -[hidden]right- Ruta
+Ruta -[hidden]right- Expedicion
+Expedicion -[hidden]right- Participacion
+Participacion -[hidden]right- Cliente
+
+Montanna "1" -right-> "0..*" Ruta : id_montana
+Ruta "1" -right-> "0..*" Expedicion : id_ruta
+Expedicion "1" -right-> "0..*" Participacion
+Cliente "1" -left-> "0..*" Participacion
+
+' --- Empleados y cursos (layout vertical separado) ---
+Guia -[hidden]down- Curso
+Guia "1" -down-> "0..*" Expedicion : id_guia
+Medico "1" -down-> "0..*" Expedicion : id_medico
+Guia "1" -down-> "0..*" Curso : id_guia
+
+' --- Enums (columna derecha, sin cruzar el centro) ---
+Persona -[hidden]right- Genero
+Genero -[hidden]down- Nivel
+Nivel -[hidden]down- Especialidad
+Especialidad -[hidden]down- EspecialidadMedica
+
+Persona ..> Genero
+Persona ..> Nivel
+Trabajador ..> Especialidad
+Medico ..> EspecialidadMedica
+Ruta ..> Nivel : dificultad
+Curso ..> Nivel : dificultad
+
+' --- Separacion vertical entre bloques ---
+Persona -[hidden]down- Montanna
+
+legend bottom
+  |= Simbolo |= Significado |
+  | <<FK>> | Clave foranea String |
+  | <<association class>> | Link Expedicion-Cliente |
+  | -->> | Asociacion dominio |
+  | ..> | Dependencia enum |
+  | <|-- | Herencia |
+endlegend
+
+newpage
+
+' =============================================================================
+' PAGINA 2 — SERVICES
+' =============================================================================
+title **Pagina 2/3 — Capa de servicios (Singleton)**
+
+skinparam nodesep 70
+skinparam ranksep 80
+
+package "services" #F0F4FF {
+
+  class PersonaService <<Singleton>> {
+    + {static} getInstance()
+    + listarTodas()
+    + crear(Persona)
+    + eliminarCliente()
+    + eliminarTrabajador()
+    __
+    Fachada polimorfica
+  }
+
+  class ClienteService <<Singleton>> {
+    + {static} getInstance()
+    + crear() / listar()
+    + obtenerPorId()
+  }
+
+  class TrabajadorService <<Singleton>> {
+    + {static} getInstance()
+    + buscarGuiaPorId()
+    + buscarMedicoPorId()
+    + listarGuias() / listarMedicos()
+  }
+
+  class "MontañaService" as MontanaService <<Singleton>> {
+    + {static} getInstance()
+    + crear() / listar()
+  }
+
+  class RutaService <<Singleton>> {
+    + {static} getInstance()
+    + listarPorMontana()
+    + listarAgrupadasPorMontana()
+  }
+
+  class ExpedicionService <<Singleton>> {
+    + {static} getInstance()
+    + listarPorMontana()
+    + asignarEmpleados()
+    - validarReferencias()
+  }
+
+  class ParticipacionService <<Singleton>> {
+    + {static} getInstance()
+    + registrarCima()
+    + registrarAsistencia()
+    + listarClientesDeExpedicion()
+  }
+
+  class CursoService <<Singleton>> {
+    + {static} getInstance()
+    + listarAgrupadosPorDificultad()
+    + listarPorGuia()
+  }
+}
+
+' --- Columna izquierda: fachada ---
+PersonaService -[hidden]down- ClienteService
+ClienteService -[hidden]down- TrabajadorService
+
+' --- Columna central: geografia y actividades ---
+MontanaService -[hidden]down- RutaService
+RutaService -[hidden]down- ExpedicionService
+ExpedicionService -[hidden]down- ParticipacionService
+ParticipacionService -[hidden]down- CursoService
+
+PersonaService -[hidden]right- MontanaService
+
+' --- Fachada -> servicios concretos ---
+PersonaService ..> ClienteService
+PersonaService ..> TrabajadorService
+PersonaService ..> ParticipacionService
+PersonaService ..> ExpedicionService
+
+' --- Validaciones cruzadas ---
+ParticipacionService ..> ExpedicionService : valida
+ParticipacionService ..> ClienteService : valida
+ExpedicionService ..> RutaService : valida
+ExpedicionService ..> TrabajadorService : valida
+ExpedicionService ..> MontanaService : agrupa
+RutaService ..> MontanaService : valida
+CursoService ..> TrabajadorService : valida
+
+note as N_Services
+  **Cada Service** delega persistencia
+  en su DAO homologo (ver pagina 3).
+  Las flechas ..> entre Services
+  representan validaciones y consultas
+  cruzadas en tiempo de ejecucion.
+end note
+N_Services .. PersonaService
+
+legend bottom
+  <<Singleton>> = getInstance()
+  ..> = dependencia entre servicios
+endlegend
+
+newpage
+
+' =============================================================================
+' PAGINA 3 — DAOs + BOOTSTRAP
+' =============================================================================
+title **Pagina 3/3 — Persistencia in-memory y arranque**
+
+skinparam nodesep 60
+skinparam ranksep 70
+
+class Trabajoalpinismo {
+  + {static} main()
+}
+
+package "DAOs" #F5FFF5 {
+
+  class DatosIniciales {
+    + {static} cargar()
+    __
+    Semilla directa en DAOs
+  }
+
+  class ClienteDAO <<Singleton>> {
+    - clientes: ArrayList<Cliente>
+    + insertar() / listar()
+  }
+
+  class TrabajadorDAO <<Singleton>> {
+    - trabajadores: ArrayList<Trabajador>
+    + insertar() / listar()
+  }
+
+  class "MontañaDAO" as MontanaDAO <<Singleton>> {
+    - montanas: ArrayList<Montanna>
+    + insertar() / listar()
+  }
+
+  class RutaDAO <<Singleton>> {
+    - rutas: ArrayList<Ruta>
+    + listarPorMontana()
+  }
+
+  class ExpedicionDAO <<Singleton>> {
+    - expediciones: ArrayList<Expedicion>
+    + insertar() / listar()
+  }
+
+  class ParticipacionDAO <<Singleton>> {
+    - participaciones: ArrayList<Participacion>
+    + buscar(idExp, idCli)
+  }
+
+  class CursoDAO <<Singleton>> {
+    - cursos: ArrayList<Curso>
+    + listarPorGuia()
+  }
+}
+
+package "Entidades almacenadas" #FAFAFA {
+
+  class Cliente <<entity>>
+  class Trabajador <<entity>>
+  class Guia <<entity>>
+  class Medico <<entity>>
+  class "Montaña" as MontannaE <<entity>>
+  class Ruta <<entity>>
+  class Expedicion <<entity>>
+  class Participacion <<entity>>
+  class Curso <<entity>>
+  class Persona <<entity>>
+}
+
+' --- Bootstrap arriba ---
+Trabajoalpinismo -[hidden]down- DatosIniciales
+Trabajoalpinismo ..> DatosIniciales : cargar()
+
+' --- DAOs en columna izquierda ---
+DatosIniciales -[hidden]down- ClienteDAO
+ClienteDAO -[hidden]down- TrabajadorDAO
+TrabajadorDAO -[hidden]down- MontanaDAO
+MontanaDAO -[hidden]down- RutaDAO
+RutaDAO -[hidden]down- ExpedicionDAO
+ExpedicionDAO -[hidden]down- ParticipacionDAO
+ParticipacionDAO -[hidden]down- CursoDAO
+
+' --- Entidades en columna derecha (pareadas) ---
+ClienteDAO -[hidden]right- Cliente
+TrabajadorDAO -[hidden]right- Trabajador
+MontanaDAO -[hidden]right- MontannaE
+RutaDAO -[hidden]right- Ruta
+ExpedicionDAO -[hidden]right- Expedicion
+ParticipacionDAO -[hidden]right- Participacion
+CursoDAO -[hidden]right- Curso
+
+Trabajador -[hidden]down- Guia
+Guia -[hidden]down- Medico
+Persona -[hidden]left- Cliente
+
+' --- DatosIniciales alimenta DAOs ---
+DatosIniciales ..> ClienteDAO
+DatosIniciales ..> TrabajadorDAO
+DatosIniciales ..> MontanaDAO
+DatosIniciales ..> RutaDAO
+DatosIniciales ..> ExpedicionDAO
+DatosIniciales ..> ParticipacionDAO
+DatosIniciales ..> CursoDAO
+
+' --- Agregaciones DAO -> entidad (una flecha por par) ---
+ClienteDAO o-right- "0..*" Cliente
+TrabajadorDAO o-right- "0..*" Trabajador
+MontanaDAO o-right- "0..*" MontannaE
+RutaDAO o-right- "0..*" Ruta
+ExpedicionDAO o-right- "0..*" Expedicion
+ParticipacionDAO o-right- "0..*" Participacion
+CursoDAO o-right- "0..*" Curso
+
+note bottom of TrabajadorDAO
+  ArrayList polimorfico:
+  almacena Guia y Medico
+end note
+
+legend bottom
+  |= Capa |= Relacion |
+  | Trabajoalpinismo | arranque de la app |
+  | DatosIniciales | carga semilla en DAOs |
+  | DAO o-- Entidad | ArrayList in-memory |
+  **Excluido:** gui (Swing), console (CLI)
+endlegend
+
+@enduml
