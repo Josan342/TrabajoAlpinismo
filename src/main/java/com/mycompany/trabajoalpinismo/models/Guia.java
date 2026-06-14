@@ -48,5 +48,29 @@ public class Guia extends Trabajador {
     public void setTeacher(boolean teacher) {
         this.teacher = teacher;
     }
-    
+
+    @Override
+    public String getIdentificador() {
+        return id_guia;
+    }
+
+    @Override
+    public String getIdEspecifico() {
+        return id_guia;
+    }
+
+    @Override
+    public String getTipoPersona() {
+        return "Guia";
+    }
+
+    @Override
+    public String getResumen() {
+        return getName() + " " + getLastname() + " | Titulacion: " + titulacion;
+    }
+
+    @Override
+    public String toString() {
+        return getResumen();
+    }
 }

@@ -116,7 +116,10 @@ public abstract class Persona {
     public void setLevel(Nivel level) {
         this.level = level;
     }
-    
-    
-    
- }
+
+    public abstract String getIdentificador();
+
+    public abstract String getTipoPersona();
+
+    public abstract String getResumen();
+}

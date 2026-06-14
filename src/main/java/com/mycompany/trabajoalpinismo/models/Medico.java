@@ -50,6 +50,29 @@ public class Medico extends Trabajador {
     public void setMedical_speciality(EspecialidadMedica medical_speciality) {
         this.medical_speciality = medical_speciality;
     }
-    
-    
+
+    @Override
+    public String getIdentificador() {
+        return id_medico;
+    }
+
+    @Override
+    public String getIdEspecifico() {
+        return id_medico;
+    }
+
+    @Override
+    public String getTipoPersona() {
+        return "Medico";
+    }
+
+    @Override
+    public String getResumen() {
+        return getName() + " " + getLastname() + " | Especialidad: " + medical_speciality;
+    }
+
+    @Override
+    public String toString() {
+        return getResumen();
+    }
 }

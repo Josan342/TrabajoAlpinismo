@@ -28,7 +28,22 @@ public class Cliente extends Persona {
     }
 
     @Override
+    public String getIdentificador() {
+        return id_cliente;
+    }
+
+    @Override
+    public String getTipoPersona() {
+        return "Cliente";
+    }
+
+    @Override
+    public String getResumen() {
+        return getName() + " " + getLastname() + " | Nivel: " + getLevel();
+    }
+
+    @Override
     public String toString() {
-        return "Cliente{" + "id_cliente=" + id_cliente + ", " + super.toString() + '}';
+        return getResumen();
     }
 }

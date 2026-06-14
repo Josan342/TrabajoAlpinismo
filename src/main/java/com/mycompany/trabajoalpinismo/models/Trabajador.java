@@ -14,7 +14,7 @@ import java.util.Optional;
  *
  * @author josei
  */
-public class Trabajador extends Persona {
+public abstract class Trabajador extends Persona {
     private String id_trabajador;
     private String num_seguridad_social;
     private Date start_contract;
@@ -74,6 +74,5 @@ public class Trabajador extends Persona {
         this.specility = specility;
     }
 
-
-    
+    public abstract String getIdEspecifico();
 }
