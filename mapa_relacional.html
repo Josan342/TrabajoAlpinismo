@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapa Relacional — TrabajoAlpinismo</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #0d1117;
+  color: #c9d1d9;
+  height: 100vh; display: flex; overflow: hidden;
+}
+
+#canvas {
+  flex: 1; position: relative; overflow: hidden;
+  background: radial-gradient(circle at 30% 40%, #161b22 0%, #0d1117 100%);
+  min-width: 0; cursor: grab;
+}
+#canvas.grabbing { cursor: grabbing; }
+#canvas svg { position: absolute; top:0; left:0; pointer-events: none; z-index:0; }
+
+#world {
+  position: absolute; top:0; left:0;
+  transform-origin: 0 0;
+  width: 2000px; height: 2000px;
+}
+
+/* ── Controles de zoom ── */
+#zoom-controls {
+  position: absolute; bottom: 16px; right: 16px; z-index: 30;
+  display: flex; flex-direction: column; gap: 4px;
+}
+#zoom-controls button {
+  width: 32px; height: 32px; border: 1px solid #30363d;
+  background: #161b22; color: #c9d1d9; font-size: 1.2rem;
+  border-radius: 6px; cursor: pointer; display: flex;
+  align-items: center; justify-content: center;
+  transition: background 0.15s;
+}
+#zoom-controls button:hover { background: #21262d; border-color: #58a6ff; }
+#zoom-controls button:active { background: #30363d; }
+#zoom-label {
+  text-align: center; font-size: 0.6rem; color: #8b949e;
+  padding: 2px 0; user-select: none;
+}
+
+.card {
+  position: absolute; width: 254px; background: #161b22;
+  border: 2px solid #30363d; border-radius: 8px; z-index: 2;
+  cursor: grab; user-select: none;
+  transition: box-shadow 0.2s, border-color 0.2s;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+}
+.card:hover { border-color: #58a6ff; z-index: 10; }
+.card.selected { border-color: #f78166; box-shadow: 0 0 0 3px #f7816644; z-index: 10; }
+.card.abstract { border-style: dashed; opacity: 0.7; }
+.card.interface { border-style: dotted; opacity: 0.75; }
+.card.dragging { cursor: grabbing; opacity: 0.85; z-index: 20; }
+
+.card-header {
+  padding: 7px 10px; font-weight: bold; font-size: 0.82rem;
+  border-radius: 6px 6px 0 0;
+  display: flex; align-items: center; gap: 5px;
+  letter-spacing: 0.3px;
+}
+.card-header .stereotype {
+  font-size: 0.55rem; font-weight: normal; opacity: 0.65;
+  margin-right: auto; font-style: italic;
+}
+.card-header .subtitulo {
+  font-size: 0.6rem; font-weight: normal; opacity: 0.6; margin-left: auto;
+}
+
+.card.entidad .card-header   { background: #1a3a5c; color: #4cc9f0; border-bottom:1px solid #1a4a6c; }
+.card.subtipo .card-header   { background: #3d2a14; color: #f77f00; border-bottom:1px solid #4d3a24; }
+.card.abstract .card-header  { background: #1a1a1a; color: #888;    border-bottom:1px solid #333; }
+.card.join .card-header      { background: #0a2e22; color: #06d6a0; border-bottom:1px solid #1a3e32; }
+.card.interface .card-header { background: #1a1a2a; color: #a78bfa; border-bottom:1px solid #2a2a3a; }
+
+.card-body { padding: 2px 0; }
+.card-body .row {
+  display: flex; align-items: center; padding: 2px 8px;
+  font-size: 0.68rem; border-bottom: 1px solid #21262d; gap: 4px;
+}
+.card-body .row:last-child { border-bottom: none; }
+.card-body .row.method { font-style: italic; color: #a78bfa; }
+.card-body .campo { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.card-body .tipo  { color:#8b949e; font-size:0.62rem; white-space:nowrap; }
+.card-body .badge {
+  font-size:0.5rem; padding:1px 4px; border-radius:3px;
+  font-weight:bold; white-space:nowrap; letter-spacing:0.4px;
+}
+.badge-pk  { background:#f0c04022; color:#f0c040; }
+.badge-fk  { background:#4cc9f022; color:#4cc9f0; }
+.badge-cpk { background:#06d6a022; color:#06d6a0; }
+
+#panel {
+  width: 370px; background: #161b22; padding: 18px;
+  overflow-y: auto; border-left: 2px solid #30363d;
+  display: flex; flex-direction: column; gap: 12px;
+}
+#panel h2 { font-size:1rem; color:#f78166; border-bottom:2px solid #f7816633; padding-bottom:6px; }
+#panel h4 { font-size:0.78rem; color:#f78166; margin-bottom:6px; }
+.rel-item {
+  font-size:0.7rem; padding:4px 8px; margin:2px 0;
+  background:#21262d; border-radius:4px; border-left:3px solid #4cc9f0;
+}
+.rel-item .cardinal { color:#f78166; font-weight:bold; }
+.empty { color:#484f58; text-align:center; padding:60px 0; font-size:0.8rem; }
+
+details { margin-top: 4px; }
+details summary { font-size:0.72rem; color:#a78bfa; cursor:pointer; padding:4px 0; }
+details summary:hover { color:#c4b5fd; }
+.enum-val {
+  font-size:0.62rem; color:#8b949e; display:inline-block;
+  background:#21262d; padding:1px 6px; border-radius:3px; margin:2px 2px;
+}
+
+.leyenda {
+  margin-top:auto; padding-top:10px; border-top:1px solid #30363d;
+  font-size:0.65rem; display:flex; flex-wrap:wrap; gap:8px;
+}
+.leyenda span { display:flex; align-items:center; gap:3px; }
+.leyenda .dot { width:8px; height:8px; border-radius:2px; display:inline-block; flex-shrink:0; }
+
+#tooltip {
+  position:absolute; pointer-events:none; z-index:30;
+  background:#1c2128; border:1px solid #444; border-radius:6px;
+  padding:6px 10px; font-size:0.68rem; display:none;
+  box-shadow:0 4px 12px rgba(0,0,0,0.6);
+}
+</style>
+</head>
+<body>
+
+<div id="canvas">
+  <svg id="svg"></svg>
+  <div id="world"></div>
+  <div id="tooltip"></div>
+  <div id="zoom-controls">
+    <button id="zoom-in" title="Acercar">+</button>
+    <span id="zoom-label">100%</span>
+    <button id="zoom-out" title="Alejar">&minus;</button>
+    <button id="zoom-fit" title="Ajustar todo">&#x26F6;</button>
+  </div>
+</div>
+
+<div id="panel">
+  <h2>Centro Excursionista Carlemany</h2>
+  <div id="detalle">
+    <p class="empty">Haz clic en una tarjeta para ver sus relaciones y campos</p>
+  </div>
+
+  <details id="enums-panel">
+    <summary>Enums del dominio</summary>
+    <div id="enums-content"></div>
+  </details>
+
+  <div class="leyenda">
+    <span><span class="dot" style="background:#4cc9f0"></span> Entidad</span>
+    <span><span class="dot" style="background:#f77f00"></span> Subtipo</span>
+    <span><span class="dot" style="background:#888"></span> Abstracta</span>
+    <span><span class="dot" style="background:#06d6a0"></span> Join (&laquo;association&raquo;)</span>
+    <span><span class="dot" style="background:#a78bfa"></span> Interface</span>
+    <span style="color:#aaa">--- Herencia</span>
+    <span style="color:#f78166">─ FK 1 : 0..*</span>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+   ESQUEMA COMPLETO (models + interfaces + enums)
+   ================================================================== */
+const esquema = {
+  Montaña: {
+    tipo: 'entidad',
+    campos: [
+      ['id_montana', 'String', 'PK'],
+      ['name', 'String'],
+      ['heithg', 'Float'],
+      ['num_picos', 'Integer']
+    ]
+  },
+  Ruta: {
+    tipo: 'entidad',
+    campos: [
+      ['id_ruta', 'String', 'PK'],
+      ['name', 'String'],
+      ['dificultad', 'Nivel'],
+      ['id_montana', 'String', 'FK \u2192 Monta\u00f1a']
+    ]
+  },
+  Expedicion: {
+    tipo: 'entidad',
+    campos: [
+      ['id_expedicion', 'String', 'PK'],
+      ['fecha_inicio', 'Date'],
+      ['fecha_fin', 'Date'],
+      ['id_ruta', 'String', 'FK \u2192 Ruta'],
+      ['id_guia', 'String', 'FK \u2192 Guia'],
+      ['id_medico', 'String', 'FK \u2192 Medico']
+    ]
+  },
+  Participacion: {
+    tipo: 'join', estereotipo: '\u00abassociation\u00bb',
+    campos: [
+      ['id_expedicion', 'String', 'PK+FK \u2192 Expedicion'],
+      ['id_cliente', 'String', 'PK+FK \u2192 Cliente'],
+      ['fecha_inscripcion', 'String'],
+      ['cima_completada', 'boolean'],
+      ['asistencia', 'boolean']
+    ]
+  },
+  Cliente: {
+    tipo: 'subtipo', extiende: 'Persona',
+    campos: [
+      ['id_cliente', 'String', 'PK'],
+      ['name', 'String'],
+      ['lastname', 'String'],
+      ['genero', 'Genero'],
+      ['phone_numer', 'String'],
+      ['age', 'Integer'],
+      ['level', 'Nivel'],
+      ['+getIdentificador()', 'String', 'method'],
+      ['+getTipoPersona()', 'String', 'method'],
+      ['+getResumen()', 'String', 'method']
+    ]
+  },
+  Persona: {
+    tipo: 'abstract',
+    campos: [
+      ['name', 'String'],
+      ['lastname', 'String'],
+      ['genero', 'Genero'],
+      ['phone_numer', 'String'],
+      ['age', 'Integer'],
+      ['level', 'Nivel'],
+      ['+getIdentificador()', 'String', 'method'],
+      ['+getTipoPersona()', 'String', 'method'],
+      ['+getResumen()', 'String', 'method']
+    ]
+  },
+  Trabajador: {
+    tipo: 'abstract', extiende: 'Persona',
+    campos: [
+      ['id_trabajador', 'String', 'PK'],
+      ['num_seguridad_social', 'String'],
+      ['start_contract', 'Date'],
+      ['end_contract', 'Optional<Date>'],
+      ['specility', 'Especialidad'],
+      ['name', 'String'],
+      ['lastname', 'String'],
+      ['genero', 'Genero'],
+      ['phone_numer', 'String'],
+      ['age', 'Integer'],
+      ['level', 'Nivel'],
+      ['+getIdEspecifico()', 'String', 'method']
+    ]
+  },
+  Guia: {
+    tipo: 'subtipo', extiende: 'Trabajador',
+    campos: [
+      ['id_guia', 'String', 'PK'],
+      ['id_trabajador', 'String'],
+      ['titulacion', 'String'],
+      ['teacher', 'boolean'],
+      ['num_seguridad_social', 'String'],
+      ['start_contract', 'Date'],
+      ['end_contract', 'Optional<Date>'],
+      ['specility', 'Especialidad'],
+      ['name', 'String'],
+      ['lastname', 'String'],
+      ['genero', 'Genero'],
+      ['phone_numer', 'String'],
+      ['age', 'Integer'],
+      ['level', 'Nivel']
+    ]
+  },
+  Medico: {
+    tipo: 'subtipo', extiende: 'Trabajador',
+    campos: [
+      ['id_medico', 'String', 'PK'],
+      ['id_trabajador', 'String'],
+      ['medical_license_number', 'String'],
+      ['medical_speciality', 'EspecialidadMedica'],
+      ['num_seguridad_social', 'String'],
+      ['start_contract', 'Date'],
+      ['end_contract', 'Optional<Date>'],
+      ['specility', 'Especialidad'],
+      ['name', 'String'],
+      ['lastname', 'String'],
+      ['genero', 'Genero'],
+      ['phone_numer', 'String'],
+      ['age', 'Integer'],
+      ['level', 'Nivel']
+    ]
+  },
+  Curso: {
+    tipo: 'entidad',
+    campos: [
+      ['id_curso', 'String', 'PK'],
+      ['name', 'String'],
+      ['duracion', 'Integer'],
+      ['dificultad', 'Nivel'],
+      ['id_guia', 'String', 'FK \u2192 Guia']
+    ]
+  },
+  IMonataña: {
+    tipo: 'interface', estereotipo: '\u00abinterface\u00bb',
+    campos: [
+      ['+getNombre()', 'String', 'method'],
+      ['+getAltura()', 'Float', 'method'],
+      ['+getNumPicos()', 'Integer', 'method']
+    ]
+  }
+};
+
+/* ==================================================================
+   ENUMS
+   ================================================================== */
+const enums = {
+  Genero: ['MASCULINO', 'FEMENINO', 'OTRO'],
+  Nivel:  ['PRICIPIANTE', 'BASICO', 'INTERMEDIO', 'ALTO', 'EXPERTO'],
+  Especialidad: [
+    'HIGH_ALTITUDE_MOUNTAINEERING', 'TECHNICAL_ALPINISM', 'ROCK_CLIMBING',
+    'ICE_CLIMBING', 'MIXED_CLIMBING', 'SPELEOLOGY', 'SKI_MOUNTAINEERING',
+    'CANYONEERING', 'EXPEDITION_MOUNTAINEERING', 'GLACIER_TRAVEL',
+    'MOUNTAIN_NAVIGATION', 'VIA_FERRATA', 'MOUNTAIN_RESCUE', 'ALPINE_SURVIVAL'
+  ],
+  EspecialidadMedica: [
+    'EMERGENCY_MEDICINE', 'TRAUMA_SURGERY', 'ORTHOPEDICS', 'SPORTS_MEDICINE',
+    'WILDERNESS_MEDICINE', 'HIGH_ALTITUDE_MEDICINE', 'PHYSICAL_THERAPY',
+    'ANESTHESIOLOGY', 'CARDIOLOGY', 'PULMONOLOGY'
+  ]
+};
+
+/* ==================================================================
+   RELACIONES FK  (desde la tabla que tiene FK → tabla referenciada)
+   Cardinalidad en formato UML:  1 : 0..*
+   ================================================================== */
+const relaciones = [
+  { de:'Ruta', a:'Montaña', campo:'id_montana', dir:'* : 1',
+    desc:'Ruta pertenece a 1 Monta\u00f1a. Monta\u00f1a tiene 0..* Rutas.' },
+  { de:'Expedicion', a:'Ruta', campo:'id_ruta', dir:'* : 1',
+    desc:'Expedicion sigue 1 Ruta. Ruta puede usarse en 0..* Expediciones.' },
+  { de:'Expedicion', a:'Guia', campo:'id_guia', dir:'* : 1',
+    desc:'Expedicion tiene 1 Gu\u00eda. Gu\u00eda lidera 0..* Expediciones.' },
+  { de:'Expedicion', a:'Medico', campo:'id_medico', dir:'* : 1',
+    desc:'Expedicion tiene 1 M\u00e9dico. M\u00e9dico atiende 0..* Expediciones.' },
+  { de:'Curso', a:'Guia', campo:'id_guia', dir:'* : 1',
+    desc:'Curso impartido por 1 Gu\u00eda. Gu\u00eda imparte 0..* Cursos.' },
+  { de:'Participacion', a:'Expedicion', campo:'id_expedicion', dir:'* : 1',
+    desc:'Participacion pertenece a 1 Expedicion. Expedicion tiene 0..* Participaciones.' },
+  { de:'Participacion', a:'Cliente', campo:'id_cliente', dir:'* : 1',
+    desc:'Participacion pertenece a 1 Cliente. Cliente tiene 0..* Participaciones.' }
+];
+
+// Herencia (generalizacion / especializacion)
+const herencia = [
+  { de:'Cliente',    a:'Persona' },
+  { de:'Trabajador', a:'Persona' },
+  { de:'Guia',       a:'Trabajador' },
+  { de:'Medico',     a:'Trabajador' }
+];
+
+// Dependencia: IMonataña es implementada por... (nadie — interfaz huérfana)
+const dependencias = [
+  { de:'IMonataña', a:'Montaña', etiqueta:'\u00abimplementa\u00bb (pendiente)' }
+];
+
+/* ==================================================================
+   POSICIONES INICIALES
+   ================================================================== */
+const posiciones = {
+  Montaña:       { x: 30,  y: 20 },
+  Ruta:          { x: 30,  y: 210 },
+  Expedicion:    { x: 30,  y: 420 },
+  Participacion: { x: 30,  y: 800 },
+  Cliente:       { x: 30,  y: 1070 },
+  Curso:         { x: 740, y: 20 },
+  Guia:          { x: 740, y: 270 },
+  Medico:        { x: 740, y: 780 },
+  Persona:       { x: 400, y: 60 },
+  Trabajador:    { x: 400, y: 350 },
+  IMonataña:     { x: 350, y: 1200 }
+};
+
+/* ==================================================================
+   CONSTRUIR TARJETAS
+   ================================================================== */
+const canvasEl = document.getElementById('canvas');
+const worldEl = document.getElementById('world');
+const svg = document.getElementById('svg');
+const tooltip = document.getElementById('tooltip');
+const detalleEl = document.getElementById('detalle');
+const cards = {};
+
+// Estado de zoom/pan
+let scale = 1;
+let panX = 0, panY = 0;
+
+function crearTarjeta(nombre, def) {
+  const card = document.createElement('div');
+  card.className = `card ${def.tipo}`;
+  card.dataset.nombre = nombre;
+  card.style.left = (posiciones[nombre]?.x ?? 50) + 'px';
+  card.style.top  = (posiciones[nombre]?.y ?? 50) + 'px';
+
+  const header = document.createElement('div');
+  header.className = 'card-header';
+  let h = '';
+  if (def.estereotipo) h += `<span class="stereotype">${def.estereotipo}</span>`;
+  h += `<span>${nombre}</span>`;
+  if (def.extiende) h += `<span class="subtitulo">hereda de ${def.extiende}</span>`;
+  header.innerHTML = h;
+  card.appendChild(header);
+
+  const body = document.createElement('div');
+  body.className = 'card-body';
+  for (const [campo, tipo, flag] of def.campos) {
+    const row = document.createElement('div');
+    row.className = 'row' + (flag === 'method' ? ' method' : '');
+    row.innerHTML = `<span class="campo">${campo}</span><span class="tipo">${tipo}</span>`;
+    if (flag && flag !== 'method') {
+      const badge = document.createElement('span');
+      if (flag.includes('PK+FK')) { badge.className='badge badge-cpk'; badge.textContent='PK+FK'; }
+      else if (flag.startsWith('PK')) { badge.className='badge badge-pk'; badge.textContent='PK'; }
+      else if (flag.startsWith('FK')) { badge.className='badge badge-fk'; badge.textContent='FK'; }
+      row.appendChild(badge);
+    }
+    body.appendChild(row);
+  }
+  card.appendChild(body);
+
+  card.addEventListener('mousedown', iniciarDrag);
+  card.addEventListener('click', () => seleccionar(nombre));
+  card.addEventListener('mouseenter', (e) => mostrarTooltip(e, nombre, def));
+  card.addEventListener('mouseleave', () => tooltip.style.display = 'none');
+
+  worldEl.appendChild(card);
+  cards[nombre] = card;
+}
+
+for (const [nombre, def] of Object.entries(esquema)) {
+  crearTarjeta(nombre, def);
+}
+
+// Rellenar panel de enums
+(function() {
+  let h = '';
+  for (const [nombre, vals] of Object.entries(enums)) {
+    h += `<p style="font-size:0.7rem;color:#c9d1d9;margin:6px 0 2px"><b>${nombre}</b></p>`;
+    for (const v of vals) h += `<span class="enum-val">${v}</span>`;
+  }
+  document.getElementById('enums-content').innerHTML = h;
+})();
+
+/* ==================================================================
+   TOOLTIP
+   ================================================================== */
+function mostrarTooltip(e, nombre, def) {
+  const tipoLabel = { entidad:'Entidad', abstract:'Clase abstracta', subtipo:'Subtipo', join:'Join (\u00abassociation\u00bb)', interface:'Interface' };
+  let html = `<b>${nombre}</b> &mdash; ${tipoLabel[def.tipo]||def.tipo}`;
+  if (def.extiende) html += `<br>Extiende: <i>${def.extiende}</i>`;
+  if (def.estereotipo) html += `<br>Estereotipo: ${def.estereotipo}`;
+  tooltip.innerHTML = html;
+  tooltip.style.display = 'block';
+  const r = canvasEl.getBoundingClientRect();
+  tooltip.style.left = (e.clientX - r.left + 12) + 'px';
+  tooltip.style.top  = (e.clientY - r.top - 30) + 'px';
+}
+
+/* ==================================================================
+   SELECCION Y PANEL DERECHO
+   ================================================================== */
+let seleccionada = null;
+
+function seleccionar(nombre) {
+  if (seleccionada) cards[seleccionada]?.classList.remove('selected');
+
+  if (seleccionada === nombre) {
+    seleccionada = null;
+    detalleEl.innerHTML = '<p class="empty">Haz clic en una tarjeta para ver sus relaciones y campos</p>';
+    return;
+  }
+
+  seleccionada = nombre;
+  cards[nombre]?.classList.add('selected');
+
+  const def = esquema[nombre];
+  if (!def) return;
+
+  // Relaciones FK
+  let rels = [];
+  for (const r of relaciones) {
+    if (r.de === nombre) rels.push({ con:r.a, campo:r.campo, dir:r.dir, desc:r.desc, flecha:`\u2192 ${r.a}` });
+    if (r.a === nombre) {
+      const dirInv = r.dir === '* : 1' ? '1 : *' : '* : 1';
+      rels.push({ con:r.de, campo:r.campo, dir:dirInv, desc:r.desc.split('.')[0]+'.', flecha:`\u2190 ${r.de}` });
+    }
+  }
+  // Herencia
+  for (const h of herencia) {
+    if (h.de === nombre) rels.push({ con:h.a, campo:null, dir:'hereda', desc:`Extiende a ${h.a}. Hereda todos sus campos.`, flecha:`\u25C1 ${h.a}` });
+    if (h.a === nombre) rels.push({ con:h.de, campo:null, dir:'es extendido por', desc:`${h.de} hereda de ${nombre}.`, flecha:`\u25B7 ${h.de}` });
+  }
+  // Dependencias
+  for (const d of dependencias) {
+    if (d.de === nombre) rels.push({ con:d.a, campo:null, dir:d.etiqueta, desc:`${nombre} apunta a ${d.a}.`, flecha:`\u2192 ${d.a}` });
+    if (d.a === nombre) rels.push({ con:d.de, campo:null, dir:d.etiqueta, desc:`${d.de} apunta a ${nombre}.`, flecha:`\u2190 ${d.de}` });
+  }
+
+  let html = `<h3 style="color:#f78166;margin-bottom:2px;">${nombre}</h3>`;
+  if (def.estereotipo) html += `<p style="font-size:0.65rem;color:#a78bfa;margin-bottom:8px;">${def.estereotipo}</p>`;
+  if (def.extiende) html += `<p style="font-size:0.65rem;color:#8b949e;margin-bottom:6px;">hereda de <b>${def.extiende}</b></p>`;
+
+  // Mini-tabla de campos en el panel
+  html += '<table style="width:100%;border-collapse:collapse;font-size:0.7rem;margin:8px 0;">';
+  html += '<tr style="color:#e94560;font-size:0.62rem;text-align:left;"><th style="padding:3px 4px">Campo</th><th style="padding:3px 4px">Tipo</th><th></th></tr>';
+  for (const [campo, tipo, flag] of def.campos) {
+    html += '<tr style="border-top:1px solid #21262d">';
+    html += `<td style="padding:2px 4px">${campo}</td>`;
+    html += `<td style="padding:2px 4px;color:#8b949e;font-size:0.62rem">${tipo}</td>`;
+    html += '<td style="text-align:right;padding:2px 4px">';
+    if (flag === 'method') {
+      html += '<span style="font-size:0.55rem;color:#a78bfa;font-style:italic">metodo</span>';
+    } else if (flag) {
+      if (flag.includes('PK+FK')) html += '<span class="badge badge-cpk">PK+FK</span>';
+      else if (flag.startsWith('PK')) html += '<span class="badge badge-pk">PK</span>';
+      else if (flag.startsWith('FK')) html += '<span class="badge badge-fk">FK</span>';
+    }
+    html += '</td></tr>';
+  }
+  html += '</table>';
+
+  if (rels.length > 0) {
+    html += '<h4 style="margin-top:8px;">Relaciones (' + rels.length + ')</h4>';
+    for (const r of rels) {
+      html += `<div class="rel-item">
+        <span>${r.flecha}</span>
+        <span class="cardinal">${r.dir}</span>
+        ${r.campo ? `<span style="color:#8b949e;font-size:0.62rem">(${r.campo})</span>`:''}
+        <div style="font-size:0.6rem;color:#8b949e;margin-top:2px;">${r.desc}</div>
+      </div>`;
+    }
+  }
+
+  detalleEl.innerHTML = html;
+}
+
+/* ==================================================================
+   DRAG DE TARJETAS (en espacio mundo, dividiendo por scale)
+   ================================================================== */
+let dragCard = null, dragOffX = 0, dragOffY = 0;
+
+function iniciarDrag(e) {
+  if (e.button !== 0) return;
+  dragCard = e.currentTarget;
+  dragCard.classList.add('dragging');
+  const rect = dragCard.getBoundingClientRect();
+  dragOffX = e.clientX - rect.left;
+  dragOffY = e.clientY - rect.top;
+  document.addEventListener('mousemove', moverDrag);
+  document.addEventListener('mouseup', soltarDrag);
+  e.stopPropagation();
+  e.preventDefault();
+}
+
+function moverDrag(e) {
+  if (!dragCard) return;
+  const cr = canvasEl.getBoundingClientRect();
+  // Convertir coordenada pantalla → mundo (dividir por scale y restar pan)
+  const worldX = (e.clientX - cr.left - dragOffX - panX) / scale;
+  const worldY = (e.clientY - cr.top  - dragOffY - panY) / scale;
+  dragCard.style.left = Math.max(0, worldX) + 'px';
+  dragCard.style.top  = Math.max(0, worldY) + 'px';
+  redibujarSVG();
+}
+
+function soltarDrag() {
+  if (dragCard) { dragCard.classList.remove('dragging'); dragCard = null; }
+  document.removeEventListener('mousemove', moverDrag);
+  document.removeEventListener('mouseup', soltarDrag);
+}
+
+/* ==================================================================
+   SVG: LINEAS ORTOGONALES (sin diagonales, sin pasar bajo tarjetas)
+   ================================================================== */
+function centroCard(nombre) {
+  const card = cards[nombre];
+  if (!card) return null;
+  const r = card.getBoundingClientRect();
+  const cr = canvasEl.getBoundingClientRect();
+  return {
+    x: r.left - cr.left + r.width/2  + canvasEl.scrollLeft,
+    y: r.top  - cr.top  + r.height/2 + canvasEl.scrollTop,
+    left:   r.left - cr.left + canvasEl.scrollLeft,
+    right:  r.left - cr.left + r.width  + canvasEl.scrollLeft,
+    top:    r.top  - cr.top  + canvasEl.scrollTop,
+    bottom: r.top  - cr.top  + r.height + canvasEl.scrollTop,
+    w: r.width, h: r.height
+  };
+}
+
+// Devuelve punto de anclaje EN el borde + el nombre del borde
+function anclaje(desde, hacia) {
+  const a = centroCard(desde), b = centroCard(hacia);
+  if (!a || !b) return { x:0, y:0, edge: 'right' };
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    return { x: dx > 0 ? a.right : a.left, y: a.y, edge: dx > 0 ? 'right' : 'left' };
+  } else {
+    return { x: a.x, y: dy > 0 ? a.bottom : a.top, edge: dy > 0 ? 'bottom' : 'top' };
+  }
+}
+
+// Construye path ortogonal puro: 5 puntos, solo segmentos H y V.
+// Garantizado: cero diagonales. La linea sale del borde, rodea por fuera.
+function pathOrtogonal(ax, ay, ae, bx, by, be, maxOff) {
+  const off = maxOff || 38;
+  const hSrc = (ae==='left'||ae==='right');
+  const hTgt = (be==='left'||be==='right');
+
+  // Punto exterior origen (extiende perpendicular FUERA del borde)
+  let sx = ax, sy = ay;
+  if (ae==='left') sx-=off; else if (ae==='right') sx+=off;
+  if (ae==='top')  sy-=off; else if (ae==='bottom') sy+=off;
+
+  // Punto exterior destino
+  let tx = bx, ty = by;
+  if (be==='left') tx-=off; else if (be==='right') tx+=off;
+  if (be==='top')  ty-=off; else if (be==='bottom') ty+=off;
+
+  let puntos;
+
+  if (hSrc && hTgt) {
+    // Ambos bordes horizontales → ruta: salir → bajar/subir entre centros → entrar
+    const midY = (ay + by) / 2;
+    puntos = [[ax,ay],[sx,ay],[sx,midY],[tx,midY],[tx,by],[bx,by]];
+  } else if (!hSrc && !hTgt) {
+    // Ambos bordes verticales → ruta: salir → mover horizontal entre centros → entrar
+    const midX = (ax + bx) / 2;
+    puntos = [[ax,ay],[ax,sy],[midX,sy],[midX,ty],[bx,ty],[bx,by]];
+  } else if (hSrc) {
+    // Origen horizontal, destino vertical
+    puntos = [[ax,ay],[sx,ay],[sx,ty],[bx,ty],[bx,by]];
+  } else {
+    // Origen vertical, destino horizontal
+    puntos = [[ax,ay],[ax,sy],[tx,sy],[tx,by],[bx,by]];
+  }
+
+  return 'M' + puntos.map(p => p[0]+','+p[1]).join(' L');
+}
+
+// Punto medio para la etiqueta: entre los dos puntos exteriores
+function puntoMedioPath(ax, ay, ae, bx, by, be, maxOff) {
+  const off = maxOff || 38;
+  let sx = ax, sy = ay;
+  if (ae==='left') sx-=off; else if (ae==='right') sx+=off;
+  if (ae==='top')  sy-=off; else if (ae==='bottom') sy+=off;
+
+  let tx = bx, ty = by;
+  if (be==='left') tx-=off; else if (be==='right') tx+=off;
+  if (be==='top')  ty-=off; else if (be==='bottom') ty+=off;
+
+  return { x: (sx + tx) / 2, y: (sy + ty) / 2 };
+}
+
+function redibujarSVG() {
+  const cr = canvasEl.getBoundingClientRect();
+  const w = Math.max(canvasEl.scrollWidth,  cr.width  + canvasEl.scrollLeft);
+  const h = Math.max(canvasEl.scrollHeight, cr.height + canvasEl.scrollTop);
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.style.width = w + 'px';
+  svg.style.height = h + 'px';
+
+  const mk = (id, color) =>
+    `<marker id="${id}" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto">` +
+    `<polygon points="0,0 9,4.5 0,9" fill="${color}"/></marker>`;
+
+  let html = '<defs>';
+  html += mk('arr-fk', '#f78166');
+  html += mk('arr-he', '#8b949e');
+  html += mk('arr-dep', '#a78bfa');
+  html += '</defs>';
+
+  // FK — path ortogonal
+  for (const r of relaciones) {
+    const a = anclaje(r.de, r.a), b = anclaje(r.a, r.de);
+    if (!a.x || !b.x) continue;
+    const d = pathOrtogonal(a.x, a.y, a.edge, b.x, b.y, b.edge, 38);
+    const mid = puntoMedioPath(a.x, a.y, a.edge, b.x, b.y, b.edge, 38);
+    html += `<path d="${d}" fill="none" stroke="#f78166" stroke-width="2"
+      marker-end="url(#arr-fk)" opacity="0.8"/>`;
+    html += `<rect x="${mid.x-68}" y="${mid.y-12}" width="136" height="20" rx="4"
+      fill="#0d1117" stroke="#f78166" stroke-width="0.5" opacity="0.92"/>`;
+    html += `<text x="${mid.x}" y="${mid.y+4}" text-anchor="middle"
+      fill="#c9d1d9" font-size="8.5" font-family="system-ui">${r.dir} \u00B7 ${r.campo}</text>`;
+  }
+
+  // Herencia — path ortogonal con dash
+  for (const h of herencia) {
+    const a = anclaje(h.de, h.a), b = anclaje(h.a, h.de);
+    if (!a.x || !b.x) continue;
+    const d = pathOrtogonal(a.x, a.y, a.edge, b.x, b.y, b.edge, 40);
+    const mid = puntoMedioPath(a.x, a.y, a.edge, b.x, b.y, b.edge, 40);
+    html += `<path d="${d}" fill="none" stroke="#8b949e" stroke-width="1.5"
+      stroke-dasharray="6,4" marker-end="url(#arr-he)" opacity="0.55"/>`;
+    html += `<rect x="${mid.x-28}" y="${mid.y-22}" width="56" height="16" rx="4"
+      fill="#0d1117" stroke="#8b949e" stroke-width="0.5" opacity="0.8"/>`;
+    html += `<text x="${mid.x}" y="${mid.y-9}" text-anchor="middle"
+      fill="#8b949e" font-size="7.5" font-family="system-ui">hereda</text>`;
+  }
+
+  // Dependencia (interface) — path ortogonal con dash
+  for (const d of dependencias) {
+    const a = anclaje(d.de, d.a), b = anclaje(d.a, d.de);
+    if (!a.x || !b.x) continue;
+    const p = pathOrtogonal(a.x, a.y, a.edge, b.x, b.y, b.edge, 40);
+    const mid = puntoMedioPath(a.x, a.y, a.edge, b.x, b.y, b.edge, 40);
+    html += `<path d="${p}" fill="none" stroke="#a78bfa" stroke-width="1.5"
+      stroke-dasharray="4,4" marker-end="url(#arr-dep)" opacity="0.5"/>`;
+    html += `<text x="${mid.x}" y="${mid.y-8}" text-anchor="middle"
+      fill="#a78bfa" font-size="7" font-family="system-ui">${d.etiqueta}</text>`;
+  }
+
+  svg.innerHTML = html;
+}
+
+canvasEl.addEventListener('scroll', redibujarSVG);
+window.addEventListener('resize', redibujarSVG);
+setTimeout(redibujarSVG, 150);
+
+/* ==================================================================
+   ZOOM + PAN
+   ================================================================== */
+function aplicarTransform() {
+  worldEl.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+  document.getElementById('zoom-label').textContent = Math.round(scale * 100) + '%';
+}
+
+function zoomHacia(cx, cy, nuevoScale) {
+  // cx,cy = punto en el canvas donde se ancla el zoom
+  const sAnt = scale;
+  scale = Math.min(2.5, Math.max(0.25, nuevoScale));
+  // Ajustar pan para que el punto bajo el cursor se mantenga fijo
+  panX = cx - (cx - panX) * (scale / sAnt);
+  panY = cy - (cy - panY) * (scale / sAnt);
+  aplicarTransform();
+  redibujarSVG();
+}
+
+// Rueda del ratón → zoom (sin Ctrl, más intuitivo)
+canvasEl.addEventListener('wheel', function(e) {
+  e.preventDefault();
+  const cr = canvasEl.getBoundingClientRect();
+  const mx = e.clientX - cr.left;
+  const my = e.clientY - cr.top;
+  const delta = -e.deltaY * 0.001;
+  zoomHacia(mx, my, scale + delta * scale);
+}, { passive: false });
+
+// Botones de zoom
+document.getElementById('zoom-in').addEventListener('click', function(e) {
+  e.stopPropagation();
+  const cr = canvasEl.getBoundingClientRect();
+  zoomHacia(cr.width/2, cr.height/2, scale * 1.25);
+});
+document.getElementById('zoom-out').addEventListener('click', function(e) {
+  e.stopPropagation();
+  const cr = canvasEl.getBoundingClientRect();
+  zoomHacia(cr.width/2, cr.height/2, scale / 1.25);
+});
+document.getElementById('zoom-fit').addEventListener('click', function(e) {
+  e.stopPropagation();
+  // Calcular bounding box de todas las tarjetas
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const card of Object.values(cards)) {
+    const r = card.getBoundingClientRect();
+    const cr2 = canvasEl.getBoundingClientRect();
+    // Coordenadas en espacio canvas actual
+    const l = (r.left - cr2.left - panX) / scale;
+    const t = (r.top  - cr2.top  - panY) / scale;
+    const ri = l + r.width / scale;
+    const b  = t + r.height / scale;
+    if (l < minX) minX = l;
+    if (t < minY) minY = t;
+    if (ri > maxX) maxX = ri;
+    if (b  > maxY) maxY = b;
+  }
+  if (!isFinite(minX)) return;
+  const cr = canvasEl.getBoundingClientRect();
+  const pad = 40;
+  const w = maxX - minX + pad*2;
+  const h = maxY - minY + pad*2;
+  scale = Math.min(2, Math.max(0.25, Math.min(cr.width / w, cr.height / h)));
+  panX = cr.width/2  - (minX + (maxX-minX)/2) * scale + pad*scale/2;
+  panY = cr.height/2 - (minY + (maxY-minY)/2) * scale + pad*scale/2;
+  aplicarTransform();
+  redibujarSVG();
+});
+
+/* ── PAN: arrastrar el fondo del canvas ── */
+let panning = false, panStartX = 0, panStartY = 0, panOrigX = 0, panOrigY = 0;
+
+canvasEl.addEventListener('mousedown', function(e) {
+  // Solo pan si NO es sobre una tarjeta
+  if (e.target.closest('.card') || e.target.closest('#zoom-controls')) return;
+  if (e.button !== 0) return;
+  panning = true;
+  canvasEl.classList.add('grabbing');
+  panStartX = e.clientX;
+  panStartY = e.clientY;
+  panOrigX = panX;
+  panOrigY = panY;
+  e.preventDefault();
+});
+
+window.addEventListener('mousemove', function(e) {
+  if (!panning) return;
+  panX = panOrigX + (e.clientX - panStartX);
+  panY = panOrigY + (e.clientY - panStartY);
+  aplicarTransform();
+  redibujarSVG();
+});
+
+window.addEventListener('mouseup', function() {
+  if (panning) {
+    panning = false;
+    canvasEl.classList.remove('grabbing');
+  }
+});
+
+// Click en canvas (fuera de cards) → deseleccionar
+canvasEl.addEventListener('click', function(e) {
+  if (e.target.closest('.card') || e.target.closest('#zoom-controls')) return;
+  if (seleccionada) {
+    cards[seleccionada]?.classList.remove('selected');
+    seleccionada = null;
+    detalleEl.innerHTML = '<p class="empty">Haz clic en una tarjeta para ver sus relaciones y campos</p>';
+  }
+});
+
+aplicarTransform();
+</script>
+</body>
+</html>
