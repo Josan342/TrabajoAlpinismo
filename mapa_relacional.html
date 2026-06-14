@@ -144,6 +144,7 @@ details summary:hover { color:#c4b5fd; }
     <span id="zoom-label">100%</span>
     <button id="zoom-out" title="Alejar">&minus;</button>
     <button id="zoom-fit" title="Ajustar todo">&#x26F6;</button>
+    <button id="zoom-reset" title="Restaurar posiciones originales" style="font-size:0.65rem;margin-top:4px;">&#x21BA;</button>
   </div>
 </div>
 
@@ -373,7 +374,7 @@ const dependencias = [
 /* ==================================================================
    POSICIONES INICIALES
    ================================================================== */
-const posiciones = {
+const POSICIONES_DEFAULT = {
   Montaña:       { x: 30,  y: 20 },
   Ruta:          { x: 30,  y: 210 },
   Expedicion:    { x: 30,  y: 420 },
@@ -386,6 +387,34 @@ const posiciones = {
   Trabajador:    { x: 400, y: 350 },
   IMonataña:     { x: 350, y: 1200 }
 };
+
+const STORAGE_KEY = 'trabajoalpinismo_pos';
+
+function posicionesGuardadas() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return POSICIONES_DEFAULT;
+}
+
+function guardarPosiciones() {
+  const p = {};
+  for (const [n, c] of Object.entries(cards))
+    p[n] = { x: parseInt(c.style.left)||0, y: parseInt(c.style.top)||0 };
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); } catch(e) {}
+}
+
+function resetPosiciones() {
+  localStorage.removeItem(STORAGE_KEY);
+  for (const [n, def] of Object.entries(POSICIONES_DEFAULT)) {
+    if (cards[n]) { cards[n].style.left = def.x+'px'; cards[n].style.top = def.y+'px'; }
+  }
+  redibujarSVG();
+  document.getElementById('zoom-fit').click();
+}
+
+const posiciones = posicionesGuardadas();
 
 /* ==================================================================
    CONSTRUIR TARJETAS
@@ -580,7 +609,11 @@ function moverDrag(e) {
 }
 
 function soltarDrag() {
-  if (dragCard) { dragCard.classList.remove('dragging'); dragCard = null; }
+  if (dragCard) {
+    dragCard.classList.remove('dragging');
+    guardarPosiciones();
+    dragCard = null;
+  }
   document.removeEventListener('mousemove', moverDrag);
   document.removeEventListener('mouseup', soltarDrag);
 }
@@ -800,6 +833,10 @@ document.getElementById('zoom-fit').addEventListener('click', function(e) {
   panY = cr.height/2 - (minY + (maxY-minY)/2) * scale + pad*scale/2;
   aplicarTransform();
   redibujarSVG();
+});
+document.getElementById('zoom-reset').addEventListener('click', function(e) {
+  e.stopPropagation();
+  resetPosiciones();
 });
 
 /* ── PAN: arrastrar el fondo del canvas ── */
